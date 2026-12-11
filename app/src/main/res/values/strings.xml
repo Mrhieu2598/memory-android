@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Memory</string>
+    <string name="w_countdown">Đếm ngược</string>
+    <string name="w_ring">Vòng năm</string>
+    <string name="w_photo">Đếm ngược có ảnh</string>
+    <string name="w_upcoming">Sắp tới</string>
+    <string name="w_month">Lịch tháng</string>
+    <string name="w_together">Bên nhau</string>
+    <string name="w_otd">Ngày này năm xưa</string>
+    <string name="wd_countdown">Còn bao nhiêu ngày đến mốc gần nhất</string>
+    <string name="wd_ring">Vòng tiến độ đến mốc tiếp theo</string>
+    <string name="wd_photo">Đếm ngược trên ảnh nền của mốc</string>
+    <string name="wd_upcoming">Các mốc sắp tới trong một khung</string>
+    <string name="wd_month">Lịch tháng có ngày âm và các mốc</string>
+    <string name="wd_together">Đã bên nhau bao nhiêu ngày</string>
+    <string name="wd_otd">Kỷ niệm cùng ngày của các năm trước</string>
+</resources>
