@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -160,6 +162,27 @@ object WidgetRenderer {
             c.drawRoundRect(r, rad, rad, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = sh; isFilterBitmap = true })
         }
 
+        /**
+         * Ảnh nhuộm theo phong cách: giảm bão hoà, phủ một lớp màu chủ đạo của nền,
+         * rồi tối dần xuống đáy để chữ trắng đọc rõ.
+         */
+        fun toned(src: Bitmap, r: RectF, rad: Float) {
+            val sh = BitmapShader(src, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+            val sc = maxOf(r.width() / src.width, r.height() / src.height)
+            sh.setLocalMatrix(Matrix().apply {
+                setScale(sc, sc); postTranslate(r.left + (r.width() - src.width * sc) / 2, r.top + (r.height() - src.height * sc) / 2)
+            })
+            val cm = ColorMatrix().apply { setSaturation(0.7f) }
+            c.drawRoundRect(r, rad, rad, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = sh; isFilterBitmap = true; colorFilter = ColorMatrixColorFilter(cm) })
+            val wash = (t.bottom and 0x00FFFFFF) or 0x38000000
+            c.drawRoundRect(r, rad, rad, paint(wash))
+            val deep = when (t.key) { "dem" -> 0xE6120B0E.toInt(); "giay" -> 0xD9461824.toInt(); else -> 0xD95A1426.toInt() }
+            c.drawRoundRect(r, rad, rad, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(0f, r.top, 0f, r.bottom, intArrayOf(0x14000000, 0x00000000, deep), floatArrayOf(0f, 0.35f, 1f), Shader.TileMode.CLAMP)
+            })
+            if (t.key == "giay") c.drawRoundRect(r, rad, rad, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1f; color = 0x66FFFFFF })
+        }
+
         fun photo(path: String?, art: String, r: RectF): Bitmap {
             val px = (maxOf(r.width(), r.height()) * d).toInt()
             return Photos.load(path, px) ?: ArtPainter.bitmap(art, (r.width() * d).toInt().coerceAtLeast(30), (r.height() * d).toInt().coerceAtLeast(20))
@@ -297,6 +320,25 @@ object WidgetRenderer {
         val leftW = p.w * 0.4f
         val L = p.pad
         val avail = leftW - L - 10
+        val photoBmp = f.event.photoPath?.let { Photos.load(it, (leftW * p.d * 1.2f).toInt()) }
+        if (photoBmp != null) {
+            // Thẻ ảnh của mốc gần nhất, nhuộm cùng tông với nền để không bị lạc màu
+            val card = RectF(p.pad - 5, p.pad - 5, leftW - 4, p.h - p.pad + 5)
+            val rad = (p.radius - 6).coerceAtLeast(10f)
+            p.toned(photoBmp, card, rad)
+            val ix = card.left + 10
+            val iw = card.width() - 20
+            p.pill("Sắp tới", ix - 2, card.top + 8, 10f, 0x33FFFFFF, 0xFFFFFFFF.toInt())
+            val bottom = card.bottom - 10
+            p.pill(if (f.days > 0) "còn ${f.days} ngày" else "hôm nay", ix - 1, bottom - 19f, 10f, t.accent.takeIf { t.key != "hong" } ?: 0xFFFFFFFF.toInt(), t.onAccent.takeIf { t.key != "hong" } ?: 0xFFD33350.toInt())
+            p.text(f.event.title, ix, bottom - 26f, 14f, p.semi, 0xFFFFFFFF.toInt(), iw)
+            val dn = f.date.dayOfMonth.toString()
+            val ds = p.fit(dn, minOf(44f, card.height() * 0.3f), p.bold, iw * 0.55f)
+            val base = bottom - 46f
+            val nw = p.text(dn, ix - 1, base, ds, p.bold, 0xFFFFFFFF.toInt())
+            p.text("Th${f.date.monthValue}", ix + nw + 4, base - ds * 0.42f, 11.5f, p.semi, 0xFFFFFFFF.toInt(), iw - nw - 4)
+            p.text(Dates.dow(f.date), ix + nw + 4, base - ds * 0.42f + 13f, 10.5f, p.reg, 0xD9FFFFFF.toInt(), iw - nw - 4)
+        } else {
         p.text("Sắp tới", L, p.pad + 9f, 11f, p.semi, t.muted)
         val dn = f.date.dayOfMonth.toString()
         val ds = p.fit(dn, minOf(56f, p.h * 0.36f), p.bold, avail * 0.6f)
@@ -309,6 +351,7 @@ object WidgetRenderer {
         p.text(f.event.title, L, bottom - 27f, 14.5f, p.semi, t.ink, avail)
         // đường chia
         p.c.drawRect(leftW, p.pad + 2, leftW + 1, p.h - p.pad - 2, p.paint(t.track))
+        }
         val rest = list.drop(1)
         val x0 = leftW + 12
         val x1 = p.w - p.pad
