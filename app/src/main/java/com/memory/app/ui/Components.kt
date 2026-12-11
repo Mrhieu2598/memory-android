@@ -40,7 +40,7 @@ import com.memory.app.art.Photos
 import com.memory.app.data.MemoryEntity
 import com.memory.app.domain.Dates
 import com.memory.app.domain.EventInfo
-import com.memory.app.domain.Kind
+import com.memory.app.domain.KindStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -55,7 +55,7 @@ fun ArtImage(art: String, photoPath: String?, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun KindTile(kind: Kind, size: Int = 44) {
+fun KindTile(kind: KindStyle, size: Int = 44) {
     Box(
         Modifier.size(size.dp).clip(RoundedCornerShape((size * 0.32f).dp)).background(Color(kind.color)),
         contentAlignment = Alignment.Center,

@@ -24,6 +24,23 @@ enum class Kind(val key: String, val label: String, val color: Long, @DrawableRe
     }
 }
 
+/** Cách hiển thị một loại mốc: loại có sẵn hoặc loại người dùng tự gõ. */
+data class KindStyle(val key: String, val label: String, val color: Long, @DrawableRes val icon: Int)
+
+object Kinds {
+    private val PALETTE = longArrayOf(0xFF7C5C8C, 0xFF3D8BD9, 0xFF2E9E8F, 0xFFD9822B, 0xFFB5533C, 0xFF5B6CC9, 0xFFC2416B, 0xFF6F8F3A)
+
+    /** Loại có sẵn dùng khoá ngắn (bday, wed...); loại tự gõ lưu nguyên tên. */
+    fun style(key: String): KindStyle {
+        Kind.entries.firstOrNull { it.key == key }?.let { return KindStyle(it.key, it.label, it.color, it.icon) }
+        val label = key.trim().ifEmpty { "Khác" }
+        val color = PALETTE[(label.lowercase().hashCode() and 0x7fffffff) % PALETTE.size]
+        return KindStyle(key, label, color, R.drawable.ic_k_other)
+    }
+
+    fun isBuiltIn(key: String) = Kind.entries.any { it.key == key }
+}
+
 /** Lần tới của một mốc, đã tính sẵn những gì giao diện và widget cần. */
 data class EventInfo(
     val event: EventEntity,
@@ -35,7 +52,7 @@ data class EventInfo(
     /** 0..1: đã đi được bao nhiêu phần đường từ lần trước đến lần tới */
     val progress: Float,
 ) {
-    val kind get() = Kind.of(event.kind)
+    val kind get() = Kinds.style(event.kind)
 }
 
 object Dates {
@@ -62,12 +79,19 @@ object Dates {
         else -> "$n ngày"
     }
 
-    fun lunarText(e: EventEntity) =
-        if (e.repeat == "M") "ngày ${e.day} âm hằng tháng" else "${e.day}/${e.month} âm lịch"
+    fun lunarText(e: EventEntity) = when (e.repeat) {
+        "M" -> "ngày ${e.day} âm hằng tháng"
+        "Q" -> "ngày ${e.day} âm, 3 tháng một lần"
+        else -> "${e.day}/${e.month} âm lịch"
+    }
+
+    val REPEATS = listOf("D" to "Hằng ngày", "M" to "Hằng tháng", "Q" to "Hằng quý", "Y" to "Hằng năm", "N" to "Không lặp")
 
     fun repeatText(e: EventEntity) = when (e.repeat) {
-        "Y" -> "lặp hằng năm"
+        "D" -> "lặp hằng ngày"
         "M" -> "lặp hằng tháng"
+        "Q" -> "lặp hằng quý"
+        "Y" -> "lặp hằng năm"
         else -> "một lần"
     }
 
@@ -111,20 +135,27 @@ object Occurrences {
             val x = if (e.lunar) lunarSafe(e.day, e.month, e.year) else Dates.safe(e.year, e.month, e.day)
             return Occ(x, 0, null)
         }
+        if (e.repeat == "D") return Occ(t, 0, t.minusDays(1))
+        val step = when (e.repeat) { "M" -> 1; "Q" -> 3; else -> 12 }
         if (e.lunar) {
             val now = Lunar.fromSolar(t)
-            if (e.repeat == "M") {
+            if (step < 12) {
+                // Duyệt các tháng âm từ tháng trước, lấy tháng cách tháng gốc một bội số của step
                 var lm = now.month - 1
                 var ly = now.year
                 if (lm < 1) { lm = 12; ly-- }
                 var prev: LocalDate? = null
-                repeat(16) {
-                    val x = lunarSafe(e.day, lm, ly)
-                    if (!x.isBefore(t)) return Occ(x, 0, prev)
-                    prev = x
+                repeat(20) {
+                    val diff = (ly * 12 + lm) - (e.year * 12 + e.month)
+                    if (diff >= 0 && diff % step == 0) {
+                        val x = lunarSafe(e.day, lm, ly)
+                        if (!x.isBefore(t)) return Occ(x, 0, prev)
+                        prev = x
+                    }
                     lm++
                     if (lm > 12) { lm = 1; ly++ }
                 }
+                return Occ(lunarSafe(e.day, e.month, e.year), 0, null)
             }
             var prev: LocalDate? = null
             for (yy in now.year - 1..now.year + 1) {
@@ -133,34 +164,29 @@ object Occurrences {
                 prev = x
             }
         }
-        if (e.repeat == "M") {
-            var x = Dates.safe(t.year, t.monthValue, e.day)
-            var p = Dates.safe(t.minusMonths(1).year, t.minusMonths(1).monthValue, e.day)
-            if (x.isBefore(t)) {
-                p = x
-                val n = t.plusMonths(1)
-                x = Dates.safe(n.year, n.monthValue, e.day)
-            }
-            return Occ(x, 0, p)
+        val origin = Dates.safe(e.year, e.month, e.day)
+        if (origin.isAfter(t)) return Occ(origin, 0, null)
+        val months = (t.year - e.year) * 12 + (t.monthValue - e.month)
+        var k = months / step * step
+        fun at(n: Int): LocalDate {
+            val m = LocalDate.of(e.year, e.month, 1).plusMonths(n.toLong())
+            return Dates.safe(m.year, m.monthValue, e.day)
         }
-        var x = Dates.safe(t.year, e.month, e.day)
-        var p = Dates.safe(t.year - 1, e.month, e.day)
-        if (x.isBefore(t)) {
-            p = x
-            x = Dates.safe(t.year + 1, e.month, e.day)
-        }
-        return Occ(x, x.year - e.year, p)
+        var x = at(k)
+        if (x.isBefore(t)) { k += step; x = at(k) }
+        return Occ(x, if (step == 12) k / 12 else 0, at(k - step))
     }
 
     fun info(e: EventEntity, t: LocalDate = LocalDate.now()): EventInfo {
         val o = next(e, t)
         val days = ChronoUnit.DAYS.between(t, o.date).toInt()
+        val builtIn = Kinds.isBuiltIn(e.kind)
         val kind = Kind.of(e.kind)
-        val count = if (o.n > 0 && e.repeat == "Y" && kind != Kind.HOL && kind != Kind.OTHER) o.n else 0
+        val count = if (o.n > 0 && e.repeat == "Y" && (!builtIn || (kind != Kind.HOL && kind != Kind.OTHER))) o.n else 0
         val text = when {
             count == 0 -> ""
-            kind == Kind.BDAY -> "tròn $count tuổi"
-            kind == Kind.GIO -> "giỗ lần thứ $count"
+            builtIn && kind == Kind.BDAY -> "tròn $count tuổi"
+            builtIn && kind == Kind.GIO -> "giỗ lần thứ $count"
             else -> "$count năm"
         }
         val span = o.prev?.let { ChronoUnit.DAYS.between(it, o.date).toInt() }?.takeIf { it > 0 } ?: 365
@@ -171,6 +197,10 @@ object Occurrences {
     /** Các mốc chưa qua, gần nhất trước. */
     fun upcoming(events: List<EventEntity>, t: LocalDate = LocalDate.now()) =
         events.map { info(it, t) }.filter { it.days >= 0 }.sortedBy { it.days }
+
+    /** Như upcoming nhưng bỏ mốc hằng ngày (luôn là hôm nay) để không chiếm chỗ ở widget và đầu trang. */
+    fun featured(events: List<EventEntity>, t: LocalDate = LocalDate.now()) =
+        upcoming(events.filter { it.repeat != "D" }, t)
 
     /** Ngày đầu tiên của mốc, dùng cho bộ đếm "đã bên nhau". */
     fun origin(e: EventEntity): LocalDate =

@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings as AndroidSettings
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -39,6 +41,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -47,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -60,7 +64,10 @@ import com.memory.app.reminder.ReminderScheduler
 import com.memory.app.widget.CountdownReceiver
 import com.memory.app.widget.MonthReceiver
 import com.memory.app.widget.OnThisDayReceiver
-import com.memory.app.widget.Pals
+import com.memory.app.widget.Snapshot
+import com.memory.app.widget.WThemes
+import com.memory.app.widget.WType
+import com.memory.app.widget.WidgetRenderer
 import com.memory.app.widget.PhotoReceiver
 import com.memory.app.widget.RingReceiver
 import com.memory.app.widget.TogetherReceiver
@@ -75,7 +82,7 @@ private val pagePad = Modifier.padding(horizontal = 18.dp)
 @Composable
 fun EventsScreen(st: UiState, a: Actions, modifier: Modifier) {
     val t = LocalDate.now()
-    val f = st.upcoming.firstOrNull()
+    val f = st.featured.firstOrNull() ?: st.upcoming.firstOrNull()
     LazyColumn(modifier.fillMaxSize().then(pagePad)) {
         item { ScreenHeader("Mốc của nhà mình", "${Dates.long(t)} · ${Dates.todayLunarText(t)}") }
         if (f == null) {
@@ -94,8 +101,12 @@ fun EventsScreen(st: UiState, a: Actions, modifier: Modifier) {
                 }
             }
         }
-        val soon = st.upcoming.drop(1).filter { it.days <= 60 }
-        val later = st.upcoming.drop(1).filter { it.days > 60 }
+        val daily = st.upcoming.filter { it.event.repeat == "D" && it.event.id != f.event.id }
+        val rest = st.featured.filter { it.event.id != f.event.id }
+        val soon = rest.filter { it.days <= 60 }
+        val later = rest.filter { it.days > 60 }
+        if (daily.isNotEmpty()) item { SectionLabel("Hằng ngày") }
+        items(daily, key = { "d${it.event.id}" }) { EventRow(it) { a.openEvent(it.event.id) } }
         if (soon.isNotEmpty()) item { SectionLabel("Trong 60 ngày tới") }
         items(soon, key = { it.event.id }) { EventRow(it) { a.openEvent(it.event.id) } }
         if (later.isNotEmpty()) item { SectionLabel("Sau đó") }
@@ -216,8 +227,6 @@ fun TodayScreen(st: UiState, a: Actions, modifier: Modifier) {
 fun WidgetScreen(st: UiState, vm: MainViewModel, modifier: Modifier) {
     val ctx = LocalContext.current
     val s = st.settings
-    val pal = Pals.of(s.theme)
-    val small = st.upcoming.firstOrNull { it.event.id == s.smallEventId } ?: st.upcoming.firstOrNull()
     val awm = AppWidgetManager.getInstance(ctx)
     val canPin = awm.isRequestPinAppWidgetSupported
     LazyColumn(modifier.fillMaxSize().then(pagePad)) {
@@ -225,34 +234,47 @@ fun WidgetScreen(st: UiState, vm: MainViewModel, modifier: Modifier) {
         item {
             SectionLabel("Phong cách")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pals.ALL.forEach { (k, n) ->
-                    val p = Pals.of(k)
+                WThemes.ALL.forEach { th ->
+                    val on = th.key == s.theme
                     Row(
-                        Modifier.clip(RoundedCornerShape(50)).border(if (k == s.theme) 2.dp else 1.dp, if (k == s.theme) Rose else MaterialTheme.colorScheme.outline, RoundedCornerShape(50))
-                            .tappable { vm.setTheme(k) }.padding(start = 8.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+                        Modifier.clip(RoundedCornerShape(50)).border(if (on) 2.dp else 1.dp, if (on) Rose else MaterialTheme.colorScheme.outline, RoundedCornerShape(50))
+                            .tappable { vm.setTheme(th.key) }.padding(start = 8.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(Modifier.size(22.dp).clip(CircleShape).background(p.bg).border(1.dp, Color(0x22000000), CircleShape))
+                        Box(
+                            Modifier.size(22.dp).clip(CircleShape)
+                                .background(Brush.linearGradient(listOf(Color(th.top), Color(th.bottom))))
+                                .border(1.dp, Color(0x22000000), CircleShape),
+                        )
                         Spacer(Modifier.width(8.dp))
-                        Text(n, style = MaterialTheme.typography.bodyMedium)
+                        Text(th.name, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
-            // Bản xem trước widget nhỏ
-            Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
-                Column(Modifier.size(156.dp).clip(RoundedCornerShape(24.dp)).background(pal.bg).padding(14.dp)) {
-                    if (small != null) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(painterResource(small.kind.icon), null, tint = pal.muted, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(small.kind.label, color = pal.muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                        Text(if (small.days > 0) "${small.days}" else "Hôm nay", color = pal.ink, fontFamily = Vietnam, fontWeight = FontWeight.ExtraBold, fontSize = if (small.days > 0) 52.sp else 26.sp, lineHeight = 54.sp)
-                        if (small.days > 0) Text("ngày nữa", color = pal.muted, fontSize = 11.sp)
-                        Spacer(Modifier.weight(1f))
-                        Text(small.event.title, color = pal.ink, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(Dates.short(small.date), color = pal.muted, fontSize = 11.sp)
-                    } else Text("Chưa có mốc", color = pal.ink)
+        }
+        item {
+            SectionLabel("Xem trước")
+            // Vẽ bằng đúng bộ vẽ của widget thật, nên trông y như ngoài màn hình chính
+            val snap = remember(st.events, st.memories, s) { Snapshot(s, st.events, st.memories) }
+            val previews = remember(snap) {
+                listOf(
+                    Triple(WType.COUNTDOWN, "Đếm ngược · 2×2", 160f to 160f), Triple(WType.RING, "Vòng năm · 2×2", 160f to 160f),
+                    Triple(WType.PHOTO, "Ảnh nền · 2×2", 160f to 160f), Triple(WType.UPCOMING, "Sắp tới · 4×2", 340f to 160f),
+                    Triple(WType.MONTH, "Lịch tháng · 4×2", 340f to 160f), Triple(WType.TOGETHER, "Bên nhau · 4×2", 340f to 160f),
+                    Triple(WType.OTD, "Ngày này năm xưa · 4×4", 340f to 340f),
+                ).map { (type, label, sz) -> Triple(label, sz, WidgetRenderer.render(ctx, type, snap, sz.first, sz.second).bitmap.asImageBitmap()) }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                previews.forEach { (label, sz, img) ->
+                    val big = sz.first > 200f
+                    Column(if (big) Modifier.fillMaxWidth() else Modifier) {
+                        Image(
+                            img, label,
+                            if (big) Modifier.widthIn(max = sz.first.dp).fillMaxWidth().aspectRatio(sz.first / sz.second)
+                            else Modifier.size(sz.first.dp, sz.second.dp),
+                        )
+                        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                    }
                 }
             }
         }

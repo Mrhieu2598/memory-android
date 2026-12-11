@@ -59,6 +59,7 @@ import com.memory.app.data.EventEntity
 import com.memory.app.data.MemoryEntity
 import com.memory.app.domain.Dates
 import com.memory.app.domain.Kind
+import com.memory.app.domain.Kinds
 import com.memory.app.domain.Occurrences
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -125,7 +126,11 @@ fun EventForm(initial: EventEntity?, vm: MainViewModel, onSwitch: () -> Unit, on
     var lMonth by remember { mutableStateOf(if (initial?.lunar == true) initial.month.toString() else "1") }
     var lYear by remember { mutableStateOf(if (initial?.lunar == true) initial.year.toString() else today.year.toString()) }
     var repeat by remember { mutableStateOf(initial?.repeat ?: "Y") }
-    val rem = remember { mutableStateListOf<Int>().apply { addAll(initial?.reminderDays ?: listOf(7, 1, 0)) } }
+    // Mặc định chỉ nhắc đúng ngày; muốn nhắc sớm hơn thì tự chọn thêm
+    val rem = remember { mutableStateListOf<Int>().apply { addAll(initial?.reminderDays ?: listOf(0)) } }
+    val customKinds = remember { vm.state.value.events.map { it.kind }.filter { !Kinds.isBuiltIn(it) }.distinct() }
+    var typingKind by remember { mutableStateOf(false) }
+    var newKind by remember { mutableStateOf("") }
     var hour by remember { mutableStateOf(initial?.remindHour ?: 8) }
     var minute by remember { mutableStateOf(initial?.remindMinute ?: 0) }
     var art by remember { mutableStateOf(initial?.art ?: "banh") }
@@ -144,7 +149,21 @@ fun EventForm(initial: EventEntity?, vm: MainViewModel, onSwitch: () -> Unit, on
         OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), placeholder = { Text("Ví dụ: Sinh nhật Bố") }, singleLine = true)
         Label("Loại")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Kind.entries.forEach { k -> Chip(k.label, kind == k.key) { kind = k.key } }
+            Kind.entries.forEach { k -> Chip(k.label, kind == k.key) { kind = k.key; typingKind = false } }
+            (customKinds + listOfNotNull(kind.takeIf { !Kinds.isBuiltIn(it) && it !in customKinds })).forEach { k ->
+                Chip(k, kind == k) { kind = k; typingKind = false }
+            }
+            Chip("+ Loại khác", typingKind) { typingKind = !typingKind }
+        }
+        if (typingKind) {
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    newKind, { newKind = it.take(24) }, Modifier.weight(1f),
+                    placeholder = { Text("Ví dụ: Ngày ra trường") }, singleLine = true,
+                )
+                Spacer(Modifier.size(8.dp))
+                Button({ if (newKind.isNotBlank()) { kind = newKind.trim(); newKind = ""; typingKind = false } }, enabled = newKind.isNotBlank()) { Text("Thêm") }
+            }
         }
         Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -166,14 +185,14 @@ fun EventForm(initial: EventEntity?, vm: MainViewModel, onSwitch: () -> Unit, on
                 OutlinedTextField(lMonth, { lMonth = it.take(2) }, Modifier.weight(1f), label = { Text("Tháng") }, keyboardOptions = num, singleLine = true, isError = lm == null)
                 OutlinedTextField(lYear, { lYear = it.take(4) }, Modifier.weight(1.3f), label = { Text("Năm") }, keyboardOptions = num, singleLine = true, isError = ly == null)
             }
-            if (ld != null && lm != null && ly != null && repeat == "Y") {
-                val preview = Occurrences.info(EventEntity(title = "", kind = kind, year = ly, month = lm, day = ld, lunar = true))
+            if (ld != null && lm != null && ly != null && repeat != "N" && repeat != "D") {
+                val preview = Occurrences.info(EventEntity(title = "", kind = kind, year = ly, month = lm, day = ld, lunar = true, repeat = repeat))
                 Text("Lần tới: ${Dates.long(preview.date)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
             }
         }
         Label("Lặp lại")
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("Y" to "Hằng năm", "M" to "Hằng tháng", "N" to "Không lặp").forEach { (k, n) -> Chip(n, repeat == k) { repeat = k } }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Dates.REPEATS.forEach { (k, n) -> Chip(n, repeat == k) { repeat = k } }
         }
         Label("Nhắc trước")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

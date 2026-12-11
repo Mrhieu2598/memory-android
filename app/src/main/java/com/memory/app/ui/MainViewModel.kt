@@ -20,6 +20,8 @@ import kotlinx.coroutines.launch
 data class UiState(
     val events: List<EventEntity> = emptyList(),
     val upcoming: List<EventInfo> = emptyList(),
+    /** Không gồm mốc hằng ngày */
+    val featured: List<EventInfo> = emptyList(),
     val memories: List<MemoryEntity> = emptyList(),
     val settings: Settings = Settings(),
     val loaded: Boolean = false,
@@ -29,7 +31,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = (app as MemoryApp).repo
 
     val state: StateFlow<UiState> = combine(repo.eventsFlow, repo.memoriesFlow, repo.settingsFlow) { e, m, s ->
-        UiState(e, Occurrences.upcoming(e), m, s, true)
+        UiState(e, Occurrences.upcoming(e), Occurrences.featured(e), m, s, true)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UiState())
 
     init {
